@@ -43,17 +43,28 @@ export async function velas(par, seg, desde) {
 // ---- Finnhub ----
 export const clave = () => guardado.leer('finnhub', '');
 let wsB, seguidas = new Set(), turno = 0;
-export function seguir(tickers) {
-  const nuevas = new Set(tickers.filter(t => /^[A-Z]+$/.test(t)).slice(0, 40));   // Finnhub gratis: solo EE. UU.
+const grupos = { cuenta: [], vista: [] };
+/** Sigue los tickers de un grupo. Las posiciones abiertas ('cuenta') tienen prioridad si se llega al tope. */
+export function seguir(grupo, tickers) {
+  grupos[grupo] = tickers;
+  const nuevas = new Set([...new Set([...grupos.cuenta, ...grupos.vista])].filter(t => /^[A-Z]+$/.test(t)).slice(0, 45));   // Finnhub gratis: solo EE. UU.
   if (wsB?.readyState === 1) {
     for (const t of seguidas) if (!nuevas.has(t)) wsB.send(JSON.stringify({ type: 'unsubscribe', symbol: t }));
-    for (const t of nuevas) if (!seguidas.has(t)) alta(t);
   }
-  seguidas = nuevas;
+  const antes = seguidas; seguidas = nuevas;
+  if (wsB?.readyState === 1) for (const t of nuevas) if (!antes.has(t)) alta(t);
 }
 function alta(t) {
   wsB.send(JSON.stringify({ type: 'subscribe', symbol: t }));
-  cotizar(t).catch(() => {});
+  if (!cola.includes(t)) cola.push(t);
+  if (!girando) girar();
+}
+// Cotización inicial de una en una: el plan gratuito limita las peticiones por minuto
+const cola = []; let girando = false;
+async function girar() {
+  girando = true;
+  while (cola.length) { const t = cola.shift(); if (seguidas.has(t) && clave()) { await cotizar(t).catch(() => {}); await new Promise(r => setTimeout(r, 300)); } }
+  girando = false;
 }
 async function cotizar(t) {
   const r = await fetch(`https://finnhub.io/api/v1/quote?symbol=${t}&token=${encodeURIComponent(clave())}`);

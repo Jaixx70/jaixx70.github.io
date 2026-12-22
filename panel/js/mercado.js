@@ -1,6 +1,7 @@
 import { $, $$, pct, precio, tdPct, clase, num, hora } from './util.js';
 import { cargar } from './datos.js';
 import { chispa, rotacion, cuadrante } from './graficos.js';
+import * as V from './vivo.js';
 import { abrirFicha } from './ficha.js';
 
 const GRUPOS = { todo: 'Todo', indice: 'Índices', sector: 'Sectores', tematica: 'Temáticas', clase: 'Clases de activo' };
@@ -26,11 +27,11 @@ export async function vista(el) {
   const acc = Object.entries(a).filter(([, x]) => x.g === 'accion').sort((x, y) => y[1].d1 - x[1].d1);
   const filaAcc = ([t, x]) => `<tr data-t="${t}" tabindex="0"><td><b>${x.n}</b> <small>${t}</small></td><td class="n">${precio(x.p, x.mon)}</td>${tdPct(x.d1)}</tr>`;
   el.innerHTML = `
-  <h1>Mercado</h1><p class="sub">Datos retardados, no en directo. Última descarga: ${hora(m.generado)}. Los precios en directo están en <a href="#operar">Operar</a>.</p>
+  <h1>Mercado</h1><p class="sub" id="msub"></p>
   <section class="p lectura"><div><h2>${l.t}</h2><div class="medidor" role="img" aria-label="${l.ok} de ${l.n} señales a favor">${m.senales.map((_, i) => `<i class="${i < l.ok ? 'si' : ''}"></i>`).join('')}</div><p class="peq">${l.ok} de ${l.n} señales a favor</p></div>
     <p>${resumen(m)}</p>
     <details><summary>Ver las ${l.n} señales</summary><ul class="senales">${m.senales.map(([t, ok]) => `<li class="${ok ? 'si' : 'no'}"><b>${ok ? '✓' : '✕'}</b> ${t}</li>`).join('')}</ul></details></section>
-  <div class="tarjetas">${tarj.map(t => `<button class="p tj" data-t="${t}"><span>${a[t].n}${t[0] === '^' || t === 'GLD' ? '' : ` <small>${t}</small>`}</span><strong>${precio(a[t].p)}</strong><span class="pie"><em class="${t === '^VIX' ? '' : clase(a[t].d1)}">${pct(a[t].d1, 2)} hoy</em>${chispa(a[t].c)}</span></button>`).join('')}</div>
+  <div class="tarjetas">${tarj.map(t => `<button class="p tj" data-t="${t}"><span>${a[t].n}${t[0] === '^' || t === 'GLD' ? '' : ` <small>${t}</small>`}</span><strong class="vp">${precio(a[t].p)}</strong><span class="pie"><em class="vd ${t === '^VIX' ? '' : clase(a[t].d1)}">${pct(a[t].d1, 2)} hoy</em>${chispa(a[t].c)}</span></button>`).join('')}</div>
   <div class="dos">
    <section class="p"><header><div><h2>Ranking de momentum</h2><p class="peq">Nota de 0 a 100: puesto medio por rentabilidad a 1, 3, 6 y 12 meses.</p></div><div class="seg" id="fg">${Object.entries(GRUPOS).map(([k, n]) => `<button data-k="${k}">${n}</button>`).join('')}</div></header><div class="tabla alta"><table id="rank"></table></div></section>
    <section class="p"><header><div><h2>Rotación del dinero</h2><p class="peq">Quién gana fuerza y quién la pierde. La línea es la última semana; señala un punto para ver las cinco últimas.</p></div><div class="seg" id="fr">${Object.entries(GRUPOS).slice(1).map(([k, n]) => `<button data-k="${k}">${n}</button>`).join('')}</div></header><div id="rot"></div><div id="rotl" class="rotl"></div></section>
@@ -43,7 +44,8 @@ export async function vista(el) {
   const pintaRank = () => {
     $$('#fg button', el).forEach(b => b.setAttribute('aria-pressed', b.dataset.k === filtro));
     const f = Object.entries(a).filter(([, x]) => x.mom !== undefined && (filtro === 'todo' || x.g === filtro)).sort((x, y) => (y[1][orden] ?? -1e9) - (x[1][orden] ?? -1e9));
-    $('#rank', el).innerHTML = `<thead><tr><th>Activo</th>${COL.map(([k, n]) => `<th class="n"><button data-o="${k}" ${k === orden ? 'aria-sort="descending"' : ''}>${n}${k === orden ? ' ↓' : ''}</button></th>`).join('')}</tr></thead><tbody>${f.map(([t, x]) => `<tr data-t="${t}" tabindex="0"><td><b>${x.n}</b> <small>${t}</small></td><td class="n"><span class="nota-m" style="--k:${x.mom}">${x.mom}</span></td>${COL.slice(1).map(([k]) => tdPct(x[k])).join('')}</tr>`).join('')}</tbody>`;
+    $('#rank', el).innerHTML = `<thead><tr><th>Activo</th>${COL.map(([k, n]) => `<th class="n"><button data-o="${k}" ${k === orden ? 'aria-sort="descending"' : ''}>${n}${k === orden ? ' ↓' : ''}</button></th>`).join('')}</tr></thead><tbody>${f.map(([t, x]) => `<tr data-t="${t}" tabindex="0"><td><b>${x.n}</b> <small>${t}</small></td><td class="n"><span class="nota-m" style="--k:${x.mom}">${x.mom}</span></td>${COL.slice(1).map(([k]) => k === 'd1' ? tdPct(x[k]).replace('class="n', 'class="vd n') : tdPct(x[k])).join('')}</tr>`).join('')}</tbody>`;
+    V.vivos.forEach((_, t) => vivo(t));
   };
   const pintaRot = () => {
     $$('#fr button', el).forEach(b => b.setAttribute('aria-pressed', b.dataset.k === grupoRot));
@@ -51,7 +53,20 @@ export async function vista(el) {
     rotacion($('#rot', el), it);
     $('#rotl', el).innerHTML = ['Liderando', 'Mejorando', 'Debilitándose', 'Rezagado'].map(c => { const q = it.filter(i => cuadrante(i.pts.at(-1)) === c); return `<div><b>${c}</b><span>${q.map(i => `${i.n} <small>${i.t}</small>`).join(', ') || 'Ninguno'}</span></div>`; }).join('');
   };
-  pintaRank(); pintaRot();
+  // En directo con Finnhub: tarjetas y columna «Hoy»
+  const vivo = t => {
+    const q = V.vivos.get(t); if (!q || V.CRIPTO[t]) return;
+    el.querySelectorAll(`[data-t="${t}"]`).forEach(f => {
+      const p = $('.vp', f), d = $('.vd', f); if (p) p.textContent = precio(q.p, p.tagName === 'TD' ? a[t].mon : '');
+      if (d && q.d1 !== null) { d.textContent = pct(q.d1, d.tagName === 'TD' ? 1 : 2) + (d.tagName === 'TD' ? '' : ' hoy'); d.className = 'vd ' + (d.tagName === 'TD' ? 'n ' : '') + clase(q.d1); }
+    });
+  };
+  const estado = () => { $('#msub', el).innerHTML = `${V.estado.bolsa === 'en directo' ? '<span class="est si">EE. UU. en directo</span> Tarjetas y columna «Hoy». El resto, descargado' : 'Datos retardados. Última descarga'}: ${hora(m.generado)}.${V.estado.bolsa === 'sin clave' ? ' Para verlos en directo, conecta Finnhub en <a href="#operar">Operar</a>.' : ''}`; };
+  const alPrecio = e => vivo(e.detail);
+  V.bus.addEventListener('precio', alPrecio); V.bus.addEventListener('estado', estado);
+  V.seguir('vista', [...new Set([...tarj, ...Object.keys(a).filter(t => a[t].mom !== undefined)])]);
+  estado();
+  pintaRank(); pintaRot(); V.vivos.forEach((_, t) => vivo(t));
   el.onclick = e => {
     const b = e.target.closest('button');
     if (b?.dataset.o) { orden = b.dataset.o; return pintaRank(); }
@@ -59,4 +74,5 @@ export async function vista(el) {
     if (b?.closest('#fr')) { grupoRot = b.dataset.k; return pintaRot(); }
     const f = e.target.closest('[data-t]'); if (f) abrirFicha(f.dataset.t);
   };
+  return () => { V.bus.removeEventListener('precio', alPrecio); V.bus.removeEventListener('estado', estado); };
 }

@@ -1,10 +1,10 @@
 name: Actualizar datos del panel
 
-# Descarga los datos cada hora en días laborables y los deja en la rama «datos»
+# Descarga los datos cada 15 minutos en días laborables y los deja en la rama «datos»
 # (un único commit que se sobrescribe, para no llenar el historial de main).
 on:
   schedule:
-    - cron: "23 7-21 * * 1-5"
+    - cron: "8,23,38,53 7-21 * * 1-5"
   workflow_dispatch:
   push:
     branches: [main]

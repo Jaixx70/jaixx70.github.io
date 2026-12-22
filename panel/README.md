@@ -6,11 +6,11 @@ Web estática, sin servidor ni compilación. Se abre en `/panel/`.
 |---|---|---|
 | Cripto en euros | Coinbase, WebSocket público | En directo |
 | Acciones de EE. UU. | Finnhub, con la clave gratuita de cada usuario | En directo |
-| Acciones, ETFs e índices | Yahoo Finance (no oficial) | Se descarga cada hora |
+| Acciones, ETFs e índices | Yahoo Finance (no oficial) | Se descarga cada 15 minutos |
 | Macro | FRED | El de cada publicación |
 
 - `herramientas/datos.py` descarga los datos. Para añadir un activo, ponlo en una de las listas `alta(...)`.
-- `.github/workflows/datos.yml` lo ejecuta cada hora en días laborables y deja el resultado en la rama `datos`.
+- `.github/workflows/datos.yml` lo ejecuta cada 15 minutos en días laborables y deja el resultado en la rama `datos`.
   GitHub solo activa los horarios cuando el archivo está en `main`, y los para tras 60 días sin actividad en el repositorio.
 - `panel/datos/` es la copia de reserva por si la rama `datos` no responde.
 

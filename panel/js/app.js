@@ -22,4 +22,4 @@ addEventListener('hashchange', ir);
 addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-t]')) e.target.click(); });
 ir();
 iniciar().catch(console.error);
-setInterval(() => refrescar().catch(() => {}), 15 * 60 * 1000);
+setInterval(() => refrescar().catch(() => {}), 10 * 60 * 1000);

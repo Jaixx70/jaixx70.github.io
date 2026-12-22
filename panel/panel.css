@@ -33,6 +33,7 @@ summary{cursor:pointer;font-size:13px;color:var(--sec);padding:6px 0}
 .tj{text-align:left;margin:0;padding:13px 16px;display:block}.tj:hover{background:var(--hov)}
 .tj>span{display:block;font-size:13.5px}.tj strong{font-size:23px;line-height:1.35}.tj .pie{display:flex;justify-content:space-between;align-items:flex-end;font-size:13px;font-weight:500}
 .seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg:empty{display:none}
 .seg button{border:1px solid var(--line);background:none;border-radius:8px;padding:5px 10px;font-size:13px;color:var(--sec)}
 .seg button:hover{background:var(--hov)}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .tabla{overflow-x:auto}.tabla.alta{max-height:560px;overflow-y:auto;margin-top:10px}

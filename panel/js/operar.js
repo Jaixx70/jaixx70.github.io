@@ -5,7 +5,7 @@ import * as C from './calc.js';
 import { kpi } from './ficha.js';
 import { createChart, CandlestickSeries, AreaSeries } from '../vendor/lightweight-charts.mjs';
 
-let m, activo = guardado.leer('activo', 'BTC-EUR'), seg = 900, buscado = '';
+let intra = false, m, activo = guardado.leer('activo', 'BTC-EUR'), seg = 900, buscado = '';
 let cuenta = guardado.leer('cuenta', null) || C.cuentaNueva();
 let chart, serie, ultima, lineasP = [], revisando = false, turno = 0;
 const guardar = () => { if (!guardado.poner('cuenta', cuenta)) aviso('El navegador no deja guardar: la cuenta simulada se perderá al cerrar.', true); };
@@ -58,10 +58,10 @@ export async function iniciar() {
   seguirMios(); await repasar(); V.empezar();
   cuenta.pos.forEach(p => vigilar(p.t));
 }
-export async function refrescar() { m = await cargar('mercado', true); cuenta.pos.forEach(p => vigilar(p.t)); }
+export async function refrescar() { m = await cargar('mercado', true); await cargar('intradia', true).catch(() => {}); if ($('#operar') && esUSA(activo)) pintaGrafico(); cuenta.pos.forEach(p => vigilar(p.t)); }
 const cotizable = t => esCripto(t) || (m.activos[t] && !['aux'].includes(m.activos[t].g) && !t.endsWith('-USD'));
-const seguirMios = () => V.seguir([...new Set([activo, ...cuenta.pos.map(p => p.t), ...VISTOS])]);
-const VISTOS = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA', 'SPY', 'QQQ'];
+const seguirMios = () => { V.seguir('cuenta', cuenta.pos.map(p => p.t)); if ($('#operar')) V.seguir('vista', [activo, ...VISTOS]); };
+const VISTOS = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA', 'AVGO', 'AMD', 'PLTR', 'NFLX', 'MSTR', 'COIN', 'HOOD', 'INTC', 'MU', 'SPY', 'QQQ', 'IWM'];
 
 // ---- Pintado ----
 const sucio = new Set(); let marco = 0;
@@ -96,8 +96,10 @@ function pintaActivo() {
   $('#av').textContent = q ? pct(q.d1, 2) + (esCripto(activo) ? ' en 24 h' : ' hoy') : ''; $('#av').className = clase(q?.d1);
   $('#ah').textContent = q ? (q.vivo ? 'En directo' : 'Retardado, ' + hora(q.ts)) : ''; $('#ah').className = 'est ' + (q?.vivo ? 'si' : 'no');
   if (q && serie && ultima) {
-    if (esCripto(activo)) {
-      const t = Math.floor(q.ts / 1000 / seg) * seg + tz(q.ts);
+    if (esCripto(activo) || intra) {
+      const s = intra ? 900 : seg;
+      if (intra && !q.vivo) return calcular();
+      const t = Math.floor(q.ts / 1000 / s) * s + tz(q.ts);
       if (t > ultima.time) ultima = { time: t, open: q.p, high: q.p, low: q.p, close: q.p };
       else if (t === ultima.time) ultima = { ...ultima, high: Math.max(ultima.high, q.p), low: Math.min(ultima.low, q.p), close: q.p };
       serie.update(ultima);
@@ -105,19 +107,25 @@ function pintaActivo() {
   }
   calcular();
 }
+const esUSA = t => !esCripto(t) && m.activos[t].mon === 'USD';
 const tz = ts => -new Date(ts).getTimezoneOffset() * 60;   // el gráfico pinta en UTC: se desplaza a hora local
 
+let modo = guardado.leer('modo', 'i') === 'd' ? 'd' : 'i';
+async function velasBolsa(t) {
+  const v = (await cargar('intradia')).velas[t]; if (!v) throw Error('sin intradía');
+  return v.t.map((x, i) => ({ time: x, open: v.o[i], high: v.h[i], low: v.l[i], close: v.c[i] }));
+}
 async function pintaGrafico() {
-  const mio = ++turno, caja = $('#graf');
+  const mio = ++turno, caja = $('#graf'), marcosDe = esCripto(activo) ? MARCOS : esUSA(activo) ? { i: '15 min', d: '1 año' } : null;
+  intra = esUSA(activo) && modo === 'i';
+  $('#marcos').innerHTML = marcosDe ? Object.entries(marcosDe).map(([s, n]) => `<button data-s="${s}" aria-pressed="${s === (esCripto(activo) ? String(seg) : modo)}">${n}</button>`).join('') : '';
   chart?.remove(); serie = ultima = null; lineasP = []; caja.innerHTML = ''; $('#gmsg').textContent = 'Cargando gráfico…';
   chart = createChart(caja, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#5F6472', fontFamily: 'Poppins, system-ui, sans-serif', fontSize: 11 },
-    grid: { vertLines: { visible: false }, horzLines: { color: '#EAE1D2' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderColor: '#E2D8C8', timeVisible: esCripto(activo) && seg < 86400 },
+    grid: { vertLines: { visible: false }, horzLines: { color: '#EAE1D2' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderColor: '#E2D8C8', timeVisible: intra || (esCripto(activo) && seg < 86400) },
     localization: { locale: 'es-ES', priceFormatter: x => precio(x) }, crosshair: { mode: 0 } });
-  $$('#marcos button').forEach(b => { b.setAttribute('aria-pressed', +b.dataset.s === seg); });
-  $('#marcos').hidden = !esCripto(activo);
   try {
-    if (esCripto(activo)) {
-      const v = await V.velas(activo, seg); if (mio !== turno) return;
+    if (esCripto(activo) || intra) {
+      const v = intra ? await velasBolsa(activo) : await V.velas(activo, seg); if (mio !== turno) return;
       const paso = v[v.length - 1].close < 0.1 ? 1e-6 : v[v.length - 1].close < 10 ? 1e-4 : 0.01;
       serie = chart.addSeries(CandlestickSeries, { upColor: '#17945F', downColor: '#D2423F', borderVisible: false, wickUpColor: '#17945F', wickDownColor: '#D2423F', priceFormat: { type: 'price', minMove: paso } });
       const d = v.map(k => ({ ...k, time: k.time + tz(k.time * 1000) })); serie.setData(d); ultima = d[d.length - 1];
@@ -127,7 +135,7 @@ async function pintaGrafico() {
       serie = chart.addSeries(AreaSeries, { lineColor: '#17945F', topColor: 'rgba(23,148,95,.14)', bottomColor: 'rgba(23,148,95,.02)', lineWidth: 2 });
       serie.setData(f.map((d, i) => ({ time: d, value: a.c[i] }))); ultima = { time: f[f.length - 1] }; chart.timeScale().fitContent();
     }
-    $('#gmsg').textContent = esCripto(activo) ? '' : 'Cierres diarios del último año, ajustados por dividendos.';
+    $('#gmsg').textContent = esCripto(activo) ? '' : intra ? 'Últimas cinco sesiones, sin preapertura ni horario extendido.' + (V.clave() ? '' : ' Retardadas: conecta Finnhub, más abajo, para verlas en directo.') : 'Cierres diarios del último año, ajustados por dividendos.';
     pintaLineas(); pintaActivo();
   } catch (e) { if (mio === turno) $('#gmsg').textContent = 'No se ha podido cargar el gráfico. Prueba a cambiar de temporalidad en unos segundos.'; }
 }
@@ -192,7 +200,7 @@ export async function vista(el) {
   <div class="mesa">
    <aside class="p"><input id="bus" type="search" placeholder="Buscar acción, ETF o cripto" aria-label="Buscar activo"><div id="lista"></div></aside>
    <section class="p centro"><header><div><h2><span id="an"></span> <small id="at"></small></h2><p class="gordo"><span id="ap"></span> <em id="av"></em></p></div><span id="ah" class="est"></span></header>
-    <div class="seg" id="marcos">${Object.entries(MARCOS).map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</div><div id="graf"></div><p class="peq" id="gmsg"></p></section>
+    <div class="seg" id="marcos"></div><div id="graf"></div><p class="peq" id="gmsg"></p></section>
    <section class="p ticket"><h2>Nueva compra</h2>
     <label>Stop, en <span id="mon"></span><input id="stop" inputmode="decimal" placeholder="Precio al que sales si falla" autocomplete="off"></label>
     <div class="seg" id="atajos" role="group" aria-label="Poner el stop por debajo del precio"><button data-p="1">−1 %</button><button data-p="2">−2 %</button><button data-p="5">−5 %</button><button data-p="10">−10 %</button></div>
@@ -209,7 +217,7 @@ export async function vista(el) {
   pintaLista(); pintaEstado(); elegir(activo); pintaCuenta();
   $('#lista').onclick = e => { const b = e.target.closest('button'); if (b) elegir(b.dataset.t); };
   $('#bus').oninput = e => { buscado = e.target.value; pintaLista(); };
-  $('#marcos').onclick = e => { if (e.target.dataset.s) { seg = +e.target.dataset.s; pintaGrafico(); } };
+  $('#marcos').onclick = e => { const s = e.target.dataset.s; if (!s) return; if (esCripto(activo)) seg = +s; else { modo = s; guardado.poner('modo', s); } pintaGrafico(); };
   $('#atajos').onclick = e => { const q = cotiza(activo); if (e.target.dataset.p && q) { const s = q.p * (1 - e.target.dataset.p / 100); $('#stop').value = String(+s.toFixed(s >= 10 ? 2 : 6)).replace('.', ','); calcular(); } };
   ['#stop', '#riesgo', '#rr'].forEach(i => { $(i).oninput = calcular; });
   $('#comprar').onclick = () => {

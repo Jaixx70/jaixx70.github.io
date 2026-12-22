@@ -4,6 +4,7 @@
 Uso: python3 herramientas/datos.py [carpeta_de_salida]
 
   mercado.json    último año diario, rankings, rotación y termómetro
+  intradia.json   velas de 15 minutos de 5 sesiones, solo EE. UU.
   macro.json      series de FRED
   historico.json  cierres semanales en EUR desde 2004 (para backtests);
                   solo se regenera si tiene más de 20 horas
@@ -99,7 +100,61 @@ ORCL|Oracle
 PLTR|Palantir
 DIS|Disney
 BA|Boeing
-CAT|Caterpillar""")
+CAT|Caterpillar
+BAC|Bank of America
+GS|Goldman Sachs
+WFC|Wells Fargo
+AXP|American Express
+BLK|BlackRock
+PYPL|PayPal
+COIN|Coinbase
+HOOD|Robinhood
+SOFI|SoFi
+MSTR|Strategy
+MU|Micron
+INTC|Intel
+QCOM|Qualcomm
+TXN|Texas Instruments
+AMAT|Applied Materials
+LRCX|Lam Research
+ARM|Arm
+SMCI|Super Micro
+DELL|Dell
+IBM|IBM
+CSCO|Cisco
+ADBE|Adobe
+NOW|ServiceNow
+SNOW|Snowflake
+CRWD|CrowdStrike
+PANW|Palo Alto Networks
+NET|Cloudflare
+SHOP|Shopify
+UBER|Uber
+ABNB|Airbnb
+SPOT|Spotify
+MRK|Merck
+ABBV|AbbVie
+PFE|Pfizer
+TMO|Thermo Fisher
+CVX|Chevron
+GE|GE Aerospace
+LMT|Lockheed Martin
+RTX|RTX
+HON|Honeywell
+VST|Vistra
+CEG|Constellation Energy
+NEE|NextEra Energy
+PEP|PepsiCo
+NKE|Nike
+SBUX|Starbucks
+HD|Home Depot
+TGT|Target
+F|Ford
+GM|General Motors
+RIVN|Rivian
+T|AT&T
+VZ|Verizon
+TMUS|T-Mobile""")
 alta("accion", "Acciones Europa", """SAN.MC|Santander
 BBVA.MC|BBVA
 CABK.MC|CaixaBank
@@ -394,6 +449,29 @@ def hacer_mercado():
             "cal": cal, "activos": activos, "rotacion": rot, "ratios": ratios, "senales": senales}
 
 
+def hacer_intradia():
+    """{ticker: {t: [segundos], o, h, l, c}} de acciones y ETFs de EE. UU."""
+    ts = [t for t, (_, g, s) in A.items() if g != "aux" and g != "etf" and s != "Acciones Europa" and not t.endswith("-USD")]
+
+    def uno(t):
+        try:
+            u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(t)}?range=5d&interval=15m"
+            r = json.loads(pedir(u, ua="Mozilla/5.0"))["chart"]["result"][0]
+            q = r["indicators"]["quote"][0]
+            # Solo velas completas y en su hueco de 15 minutos: Yahoo añade al final un punto suelto con el último precio
+            f = [x for x in zip(r["timestamp"], q["open"], q["high"], q["low"], q["close"]) if None not in x and x[0] % 900 == 0]
+            return t, {k: [v if k == "t" else sig(v) for v in col] for k, col in zip("tohlc", zip(*f))}
+        except Exception as e:
+            print("Intradía", t, e, file=sys.stderr)
+            return t, None
+
+    with cf.ThreadPoolExecutor(6) as ex:
+        v = {t: x for t, x in ex.map(uno, ts) if x}
+    if len(v) < len(ts) * 0.85:
+        sys.exit("Demasiados fallos en intradía: no se sobrescriben los datos anteriores")
+    return {"generado": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "velas": v}
+
+
 def hacer_macro():
     out = []
 
@@ -470,6 +548,7 @@ def main():
     sal = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "panel/datos")
     sal.mkdir(parents=True, exist_ok=True)
     guardar(sal / "mercado.json", hacer_mercado())
+    guardar(sal / "intradia.json", hacer_intradia())
     guardar(sal / "macro.json", hacer_macro())
     h = sal / "historico.json"
     try:
