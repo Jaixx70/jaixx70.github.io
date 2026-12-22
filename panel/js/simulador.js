@@ -3,23 +3,30 @@ import { cargar } from './datos.js';
 import * as V from './vivo.js';
 import * as C from './calc.js';
 import { kpi } from './ficha.js';
+import { pedir } from './motor-cliente.js';
+import { PESTANAS, vistaEstrategias } from './estrategias.js';
 import { createChart, CandlestickSeries, AreaSeries } from '../vendor/lightweight-charts.mjs';
 
 let intra = false, m, activo = guardado.leer('activo', 'BTC-EUR'), seg = 900, buscado = '';
 let cuenta = guardado.leer('cuenta', null) || C.cuentaNueva();
 let chart, serie, ultima, lineasP = [], revisando = false, turno = 0;
+let extra = {};   // acciones que solo salen en el buscador: el resto del universo de las estrategias
+const act = t => m.activos[t] || extra[t];
+async function cargarExtra(fresco) {
+  try { const p = (await cargar('precios', fresco)).precios; extra = Object.fromEntries(Object.entries(p).filter(([t]) => !m.activos[t]).map(([t, x]) => [t, { ...x, g: 'extra', s: 'Más acciones de EE. UU.', mon: 'USD' }])); } catch { /* sin ellas, el panel funciona igual */ }
+}
 const guardar = () => { if (!guardado.poner('cuenta', cuenta)) aviso('El navegador no deja guardar: la cuenta simulada se perderá al cerrar.', true); };
 const esCripto = t => t in V.CRIPTO;
 const COMISION = 0.001;
 const MARCOS = { 60: '1 min', 300: '5 min', 900: '15 min', 3600: '1 h', 21600: '6 h', 86400: '1 día' };
 
-export const nombre = t => V.CRIPTO[t] || m.activos[t]?.n || t;
-const moneda = t => esCripto(t) ? 'EUR' : m.activos[t].mon;
+export const nombre = t => V.CRIPTO[t] || act(t)?.n || t;
+const moneda = t => esCripto(t) ? 'EUR' : act(t).mon;
 const eurUd = t => moneda(t) === 'USD' ? 1 / m.activos['EURUSD=X'].p : 1;
 /** {p, ts, d1, vivo} o null si aún no hay precio. */
 function cotiza(t) {
   const v = V.vivos.get(t); if (v) return { ...v, vivo: true };
-  const a = m.activos[t]; return a ? { p: a.p, ts: a.t * 1000, d1: a.d1, vivo: false } : null;
+  const a = act(t); return a ? { p: a.p, ts: a.t * 1000, d1: a.d1, vivo: false } : null;
 }
 
 // ---- Vigilancia de stops y objetivos (funciona en todas las pestañas del panel) ----
@@ -49,7 +56,7 @@ async function repasar() {
   revisando = false;
 }
 export async function iniciar() {
-  m = await cargar('mercado');
+  m = await cargar('mercado'); await cargarExtra();
   if (!cotizable(activo)) activo = 'BTC-EUR';
   V.bus.addEventListener('precio', e => { vigilar(e.detail); pedirPintado(e.detail); });
   V.bus.addEventListener('estado', pintaEstado);
@@ -58,8 +65,8 @@ export async function iniciar() {
   seguirMios(); await repasar(); V.empezar();
   cuenta.pos.forEach(p => vigilar(p.t));
 }
-export async function refrescar() { m = await cargar('mercado', true); await cargar('intradia', true).catch(() => {}); if ($('#simulador') && esUSA(activo)) pintaGrafico(); cuenta.pos.forEach(p => vigilar(p.t)); }
-const cotizable = t => esCripto(t) || (m.activos[t] && !['aux'].includes(m.activos[t].g) && !t.endsWith('-USD'));
+export async function refrescar() { m = await cargar('mercado', true); await cargarExtra(true); await cargar('intradia', true).catch(() => {}); if ($('#simulador') && esUSA(activo)) pintaGrafico(); cuenta.pos.forEach(p => vigilar(p.t)); }
+const cotizable = t => esCripto(t) || (act(t) && !['aux'].includes(act(t).g) && !t.endsWith('-USD'));
 const seguirMios = () => { V.seguir('cuenta', cuenta.pos.map(p => p.t)); if ($('#simulador')) V.seguir('vista', [activo, ...VISTOS]); };
 const VISTOS = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA', 'AVGO', 'AMD', 'PLTR', 'NFLX', 'MSTR', 'COIN', 'HOOD', 'INTC', 'MU', 'SPY', 'QQQ', 'IWM'];
 
@@ -82,10 +89,10 @@ function pintaEstado() {
 }
 function pintaLista() {
   const q = buscado.trim().toLowerCase();
-  const tt = [...Object.keys(V.CRIPTO), ...Object.keys(m.activos).filter(t => cotizable(t) && (q || ['accion', 'indice'].includes(m.activos[t].g)))]
+  const tt = [...Object.keys(V.CRIPTO), ...Object.keys({ ...m.activos, ...extra }).filter(t => cotizable(t) && (q || ['accion', 'indice'].includes(act(t).g)))]
     .filter(t => !q || (t + ' ' + nombre(t)).toLowerCase().includes(q));
   $('#lista').innerHTML = tt.map((t, i) => {
-    const g = esCripto(t) ? 'Cripto en euros' : m.activos[t].s, ant = i && (esCripto(tt[i - 1]) ? 'Cripto en euros' : m.activos[tt[i - 1]].s);
+    const g = esCripto(t) ? 'Cripto en euros' : act(t).s, ant = i && (esCripto(tt[i - 1]) ? 'Cripto en euros' : act(tt[i - 1]).s);
     return `${g !== ant ? `<h4>${g}</h4>` : ''}<button data-t="${t}" aria-pressed="${t === activo}"><span><b>${nombre(t)}</b><small>${t}</small></span><span class="n"><span class="pr"></span><em class="va"></em></span></button>`;
   }).join('') || '<p class="peq">Nada coincide con la búsqueda.</p>';
   tt.forEach(pintaPrecio);
@@ -107,7 +114,7 @@ function pintaActivo() {
   }
   calcular();
 }
-const esUSA = t => !esCripto(t) && m.activos[t].mon === 'USD';
+const esUSA = t => !esCripto(t) && act(t).mon === 'USD';
 const tz = ts => -new Date(ts).getTimezoneOffset() * 60;   // el gráfico pinta en UTC: se desplaza a hora local
 
 let modo = guardado.leer('modo', 'i') === 'd' ? 'd' : 'i';
@@ -116,8 +123,8 @@ async function velasBolsa(t) {
   return v.t.map((x, i) => ({ time: x, open: v.o[i], high: v.h[i], low: v.l[i], close: v.c[i] }));
 }
 async function pintaGrafico() {
-  const mio = ++turno, caja = $('#graf'), marcosDe = esCripto(activo) ? MARCOS : esUSA(activo) ? { i: '15 min', d: '1 año' } : null;
-  intra = esUSA(activo) && modo === 'i';
+  const mio = ++turno, caja = $('#graf'), marcosDe = esCripto(activo) ? MARCOS : act(activo).g === 'extra' ? null : esUSA(activo) ? { i: '15 min', d: '1 año' } : null;
+  intra = !esCripto(activo) && act(activo).g !== 'extra' && esUSA(activo) && modo === 'i';
   $('#marcos').innerHTML = marcosDe ? Object.entries(marcosDe).map(([s, n]) => `<button data-s="${s}" aria-pressed="${s === (esCripto(activo) ? String(seg) : modo)}">${n}</button>`).join('') : '';
   chart?.remove(); serie = ultima = null; lineasP = []; caja.innerHTML = ''; $('#gmsg').textContent = 'Cargando gráfico…';
   chart = createChart(caja, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#5F6472', fontFamily: 'Poppins, system-ui, sans-serif', fontSize: 11 },
@@ -131,7 +138,8 @@ async function pintaGrafico() {
       const d = v.map(k => ({ ...k, time: k.time + tz(k.time * 1000) })); serie.setData(d); ultima = d[d.length - 1];
       chart.timeScale().setVisibleLogicalRange({ from: d.length - 110, to: d.length + 4 });
     } else {
-      const a = m.activos[activo], f = m.cal[a.cal];
+      let a = act(activo), f = m.cal[a.cal];
+      if (a.g === 'extra') { const v = await pedir('velas', { t: activo, dias: 252 }); if (mio !== turno) return; a = { c: v.c }; f = v.f; }
       serie = chart.addSeries(AreaSeries, { lineColor: '#17945F', topColor: 'rgba(23,148,95,.14)', bottomColor: 'rgba(23,148,95,.02)', lineWidth: 2 });
       serie.setData(f.map((d, i) => ({ time: d, value: a.c[i] }))); ultima = { time: f[f.length - 1] }; chart.timeScale().fitContent();
     }
@@ -158,7 +166,8 @@ function orden() {
 }
 function calcular() {
   const o = orden(), z = $('#calc'), b = $('#comprar'); if (!z) return;
-  b.disabled = !(o && o.uds > 0);
+  const faltan = $$('#req input:not(:checked)').length;
+  b.disabled = !(o && o.uds > 0) || faltan > 0; b.textContent = faltan ? `Faltan ${faltan} ${faltan === 1 ? 'requisito' : 'requisitos'} por marcar` : 'Abrir posición simulada';
   if (!o) { z.innerHTML = '<p class="peq">Esperando el primer precio.</p>'; return; }
   if (o.mal) { z.innerHTML = '<p class="peq">El stop tiene que estar por debajo del precio actual. El simulador solo prueba posiciones alcistas.</p>'; return; }
   if (!o.r) { z.innerHTML = '<p class="peq">Pon un stop y verás cuántas unidades tocan para no arriesgar más de lo que has decidido.</p>'; return; }
@@ -182,7 +191,7 @@ function pintaPosiciones() {
 function pintaCuenta() {
   if (!$('#simulador')) return;
   pintaPosiciones(); pintaLineas(); calcular();
-  $('#estrs').innerHTML = [...new Set(['Ruptura', 'Retroceso a la media', 'FVG', 'VCP', ...cuenta.ops.map(o => o.estrategia), ...cuenta.pos.map(p => p.estrategia)])].filter(Boolean).map(x => `<option value="${esc(x)}">`).join('');
+  $('#estrs').innerHTML = [...new Set(['Ruptura', 'Retroceso a la media', 'FVG', 'VCP', ...guardado.leer('estrategias', []).map(e => e.nombre), ...cuenta.ops.map(o => o.estrategia), ...cuenta.pos.map(p => p.estrategia)])].filter(Boolean).map(x => `<option value="${esc(x)}">`).join('');
   const e = C.estadisticas(cuenta.ops);
   $('#hist').innerHTML = cuenta.ops.length ? `<div class="kpis">${kpi('Simulaciones', e.n)}${kpi('Aciertos', pct(100 * e.acierto, 0, false))}${kpi('Resultado medio', e.rMedia === null ? '–' : num(e.rMedia, 2) + ' R', e.rMedia)}${kpi('Factor de beneficio', num(e.factor, 2))}</div>
    <div class="tabla"><table><thead><tr><th>Estrategia</th><th class="n">Simulaciones</th><th class="n">Aciertos</th><th class="n">R medio</th><th class="n">Factor de beneficio</th><th class="n">Resultado</th></tr></thead><tbody>${C.porEstrategia(cuenta.ops).map(s => `<tr><td><b>${esc(s.nombre)}</b></td><td class="n">${s.n}</td><td class="n">${pct(100 * s.acierto, 0, false)}</td><td class="n ${clase(s.rMedia)}">${s.rMedia === null ? '–' : num(s.rMedia, 2)}</td><td class="n">${num(s.factor, 2)}</td><td class="n ${clase(s.pl)}">${eur(s.pl)}</td></tr>`).join('')}</tbody></table></div>
@@ -197,15 +206,25 @@ function elegir(t) {
   pintaActivo(); pintaGrafico();
 }
 
-export async function vista(el) {
-  m = await cargar('mercado'); if (!cotizable(activo)) activo = 'BTC-EUR';
-  el.innerHTML = `<div id="simulador"><h1>Simulador</h1><p class="sub">Prueba estrategias con precios reales y dinero ficticio. No está conectado a ningún bróker. <span id="ec" class="est"></span> <span id="eb" class="est"></span></p>
+/** Si la estrategia escrita es una de las guardadas, trae sus requisitos y su riesgo. */
+function ponerEstrategia() {
+  const e = guardado.leer('estrategias', []).find(x => x.nombre === $('#estr').value.trim()), z = $('#req'), id = e?.id || '';
+  if (z.dataset.id === id) return; z.dataset.id = id;
+  z.innerHTML = e?.manual?.length ? `<p class="peq">Tus requisitos</p>${e.manual.map(x => `<label class="ck"><input type="checkbox"><span>${esc(x)}</span></label>`).join('')}` : '';
+  const r = e?.r?.cuenta?.ri ?? e?.r?.cuentaI?.ri; if (r) $('#riesgo').value = String(r).replace('.', ',');
+  calcular();
+}
+
+export async function vista(el, q = new URLSearchParams('v=paper')) {
+  if (q.get('v') !== 'paper') return vistaEstrategias(el);
+  m = await cargar('mercado'); await cargarExtra(); if (!cotizable(activo)) activo = 'BTC-EUR';
+  el.innerHTML = `<div id="simulador"><h1>Simulador</h1>${PESTANAS('paper')}<p class="sub">Prueba estrategias con precios reales y dinero ficticio. No está conectado a ningún bróker. <span id="ec" class="est"></span> <span id="eb" class="est"></span></p>
   <div class="mesa">
    <aside class="p"><input id="bus" type="search" placeholder="Buscar acción, ETF o cripto" aria-label="Buscar activo"><div id="lista"></div></aside>
    <section class="p centro"><header><div><h2><span id="an"></span> <small id="at"></small></h2><p class="gordo"><span id="ap"></span> <em id="av"></em></p></div><span id="ah" class="est"></span></header>
     <div class="seg" id="marcos"></div><div id="graf"></div><p class="peq" id="gmsg"></p></section>
    <section class="p ticket"><h2>Nueva simulación</h2>
-    <label>Estrategia<input id="estr" list="estrs" maxlength="40" autocomplete="off" placeholder="Por ejemplo, FVG"></label><datalist id="estrs"></datalist>
+    <label>Estrategia<input id="estr" list="estrs" maxlength="40" autocomplete="off" placeholder="Por ejemplo, FVG"></label><datalist id="estrs"></datalist><div id="req"></div>
     <label>Stop, en <span id="mon"></span><input id="stop" inputmode="decimal" placeholder="Precio al que sales si falla" autocomplete="off"></label>
     <div class="seg" id="atajos" role="group" aria-label="Poner el stop por debajo del precio"><button data-p="1">−1 %</button><button data-p="2">−2 %</button><button data-p="5">−5 %</button><button data-p="10">−10 %</button></div>
     <label>Riesgo, en % de la cuenta<input id="riesgo" inputmode="decimal" value="1" autocomplete="off"></label>
@@ -217,8 +236,12 @@ export async function vista(el) {
   <section class="p"><h2>Bolsa de EE. UU. en directo, gratis</h2><p>Las criptos ya van en directo sin hacer nada. Para las acciones de EE. UU. hace falta una clave gratuita de Finnhub: regístrate en <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io</a>, copia tu «API key» y pégala aquí. Se guarda solo en este navegador y es para uso personal.</p>
    <form id="fk" class="fila"><input id="clave" type="password" autocomplete="off" placeholder="Clave de Finnhub" aria-label="Clave de Finnhub"><button class="b">Conectar</button>${V.clave() ? '<button type="button" id="quitar" class="b sec">Quitar la clave</button>' : ''}</form></section>
   <p class="nota">Comisión simulada: 0,1 % al abrir y al cerrar. Los stops saltan con el panel abierto; en cripto, al volver también se repasa lo que pasó mientras estaba cerrado. En acciones y ETFs, al volver solo se mira el precio de ese momento. En la realidad la ejecución puede ser peor.</p></div>`;
-  $('#bus').value = buscado; $('#estr').value = guardado.leer('estrategia', '');
+  $('#bus').value = buscado; $('#estr').value = q.get('e') || guardado.leer('estrategia', '');
+  if (q.get('t') && cotizable(q.get('t'))) activo = q.get('t');
   pintaLista(); pintaEstado(); elegir(activo); pintaCuenta();
+  if (+q.get('s') > 0) $('#stop').value = q.get('s').replace('.', ',');
+  ponerEstrategia(); calcular();
+  $('#estr').oninput = ponerEstrategia; $('#req').onchange = calcular;
   $('#lista').onclick = e => { const b = e.target.closest('button'); if (b) elegir(b.dataset.t); };
   $('#bus').oninput = e => { buscado = e.target.value; pintaLista(); };
   $('#marcos').onclick = e => { const s = e.target.dataset.s; if (!s) return; if (esCripto(activo)) seg = +s; else { modo = s; guardado.poner('modo', s); } pintaGrafico(); };
@@ -228,7 +251,7 @@ export async function vista(el) {
     const o = orden(); if (!o?.uds) return;
     try {
       C.comprar(cuenta, { t: activo, precio: o.q.p, uds: o.uds, stop: o.stop, objetivo: o.objetivo, eurPorUd: eurUd(activo), comision: COMISION, ahora: Date.now(), estrategia: $('#estr').value.trim() });
-      guardado.poner('estrategia', $('#estr').value.trim()); guardar(); seguirMios(); pintaCuenta(); aviso(`Posición simulada abierta: ${nombre(activo)} a ${precio(o.q.p, moneda(activo))}`);
+      guardado.poner('estrategia', $('#estr').value.trim()); guardar(); $$('#req input').forEach(i => { i.checked = false; }); seguirMios(); pintaCuenta(); aviso(`Posición simulada abierta: ${nombre(activo)} a ${precio(o.q.p, moneda(activo))}`);
     } catch (e) { aviso(e.message, true); }
   };
   $('#pos').onclick = e => { const id = +e.target.dataset.cerrar, p = cuenta.pos.find(x => x.id === id); if (!p) return; const q = cotiza(p.t); if (!q) return aviso('Todavía no hay precio para ese activo.', true); vender(p, { motivo: 'Cierre manual', precio: q.p }); };

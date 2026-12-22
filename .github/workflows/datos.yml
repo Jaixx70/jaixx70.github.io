@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [herramientas/datos.py, .github/workflows/datos.yml]
+    paths: [herramientas/*.py, .github/workflows/datos.yml]
 
 permissions:
   contents: write
@@ -28,7 +28,9 @@ jobs:
             git archive FETCH_HEAD | tar x -C salida
           fi
       - name: Descargar
-        run: python3 herramientas/datos.py salida
+        run: |
+          python3 herramientas/datos.py salida
+          python3 herramientas/velas.py salida
       - name: Publicar en la rama datos
         run: |
           cd salida
