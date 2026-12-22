@@ -144,7 +144,7 @@ function disparo(s, i, R, tipo) {
 export function notaFund(s, dia, q) {
   if (!s.fund) return null;
   let x = null; for (const y of s.fund) if (y[0] < dia) x = y; else break;
-  if (!x || (Date.parse(dia) - Date.parse(x[0])) / 864e5 > 200) return null;
+  if (!x || (Date.parse(dia) - Date.parse(x[0])) / 864e5 > 130) return null;   // falta el trimestre siguiente
   const [, b, b2, v, v2, m, m2] = x, si = z => z ? 1 : 0;
   return si(b !== null && b >= q.bpa) + si(b2 !== null && b2 >= q.bpa2) + si(b !== null && b2 !== null && b > b2) + si(v !== null && v >= q.ventas) + si(v !== null && v2 !== null && v > v2) + si(m !== null && m2 !== null && m > m2);
 }
@@ -314,21 +314,21 @@ export function medidas(v, f) {
 /** Acciones que hoy cumplen la estrategia o a las que les faltan una o dos condiciones. */
 function candidatas(D, E, M, A) {
   const R = E.r, tipo = R.senal.t, rup = !!RUPTURA[tipo], i = D.N - 1, aj = ajuste(D, R, i), out = [];
+  const manana = new Date(Date.parse(D.dias[i]) + 864e5).toISOString().slice(0, 10);
   for (const s of D.S) {
     if (i - s.i0 < 252) continue;
     const f = A.filter(([, g]) => !g(s, i)).map(x => x[0]); if (f.length > 2) continue;
     let niv = null, low, ent = s.c[i], hu = '';
     if (rup) { const q = nivel(s, i, R, tipo); if (!q) continue; f.push(...q.f); ({ piv: niv, low } = q); hu = q.huella; ent = niv; }
     else { const q = disparo(s, i, R, tipo); if (!q) continue; low = q.low; }
-    const nota = s.fund ? notaFund(s, '9999', { ...R.fund }) ?? notaHoy(s, R.fund) : null;
-    if (R.fund.on && !(nota >= aj.nota)) f.push(nota === null ? 'sin fundamentales' : `nota ${nota} de 6`);
+    const nota = notaFund(s, manana, R.fund);
+    if (R.fund.on && !(nota >= aj.nota)) f.push(nota === null ? 'sin fundamentales' : `fundamentales ${nota}, pide ${aj.nota}`);
     const stop = ponerStop(s, i, ent, low, R, aj); if (stop === null) f.push(`stop fuera de límites (máx. ${String(aj.maxStop).replace('.', ',')} %)`);
     const dist = niv ? 100 * (niv / s.c[i] - 1) : 0; if (f.length > 2 || dist > 10) continue;
     out.push({ t: s.t, n: s.n, p: s.c[i], niv, stop: stop ?? low * .999, ent, hu, rs: s.rs[i], nota, faltan: f, dist });
   }
   return { mercado: M.filter(([, g]) => !g(i)).map(x => x[0]), dia: D.dias[i], lista: out.sort((a, b) => a.faltan.length - b.faltan.length || (a.dist - b.dist) || b.rs - a.rs).slice(0, 40) };
 }
-const notaHoy = (s, q) => notaFund({ fund: s.fund.slice(-1) }, new Date(Date.parse(s.fund[s.fund.length - 1][0]) + 864e5).toISOString().slice(0, 10), q);
 
 // ---------- Estadística ----------
 export function resumen(ops, mes, ic = false) {

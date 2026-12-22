@@ -17,6 +17,7 @@ Web estática, sin servidor ni compilación. Se abre en `/panel/`.
 ## Simulador de estrategias
 
 - `herramientas/velas.py` descarga las velas diarias (desde 2017) y de 5 minutos. Solo las regenera tras cada sesión. El universo está en `EXTRA`.
+- `fundamentales.json` sale de los informes 10-Q y 10-K de la SEC, una vez al día. `herramientas/cik.json` relaciona cada acción con su número en la SEC.
 - `js/reglas.js` es el catálogo: para añadir una regla, ponla ahí y úsala en `js/motor.js`. La interfaz se genera sola.
 - `js/motor.js` no usa datos futuros: el nivel de ruptura se calcula hasta la víspera. Lo comprueba `tests/motor.test.mjs`.
 - El universo son empresas que cotizan hoy, así que la rentabilidad histórica sale inflada. Compara siempre con el control al azar.

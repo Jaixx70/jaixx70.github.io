@@ -55,7 +55,7 @@ test('las plantillas solo usan reglas y valores que existen', () => {
 // Sin trampas: recortar el futuro no puede cambiar lo que ya se había cerrado
 const cortar = (d, n) => ({ ...d, dias: d.dias.slice(0, n), velas: Object.fromEntries(Object.entries(d.velas).filter(([, x]) => n - x.i > 60).map(([t, x]) => [t, { ...x, ...Object.fromEntries([...'ohlcv'].map(k => [k, x[k].slice(0, n - x.i)])) }])) });
 test('diaria: no usa datos futuros en ninguna plantilla', () => {
-  const d = leer('diario'), n = d.dias.length - 300, A = M.prepararDiario(d), B = M.prepararDiario(cortar(d, n)), fin = d.dias[n - 1];
+  const d = leer('diario'), F = leer('fundamentales'), n = d.dias.length - 300, G = { empresas: Object.fromEntries(Object.entries(F.empresas).map(([k, v]) => [k, v.filter(x => x[0] <= d.dias[n - 1])])) }, A = M.prepararDiario(d, F), B = M.prepararDiario(cortar(d, n), G), fin = d.dias[n - 1];
   for (const p of PLANTILLAS.filter(x => x.tipo === 'diaria')) {
     const e = completar(p), f = r => r.ops.filter(o => !o.abierta && o.fin < fin).map(o => [o.t, o.f, o.ent, o.stop, o.fin, o.r].join());
     const a = f(M.probarDiaria(A, e)), b = f(M.probarDiaria(B, e)); assert.ok(b.length > 5, p.nombre); assert.deepEqual(a, b, p.nombre);
@@ -66,4 +66,8 @@ test('intradía: no usa sesiones futuras y opera como mucho una vez al día', ()
   const B = { ...d, dias: d.dias.slice(0, n), n: d.n.slice(0, n), velas: Object.fromEntries(Object.entries(d.velas).map(([k, x]) => [k, { ...x, ...Object.fromEntries([...'ohlcv'].map(q => [q, x[q].slice(0, t)])) }])) };
   const f = r => r.ops.map(o => [o.t, o.f, o.ent, o.r].join()), a = f(M.probarIntradia(M.prepararCinco(d), e)), b = f(M.probarIntradia(M.prepararCinco(B), e));
   assert.ok(b.length > 5); assert.deepEqual(a.slice(-b.length), b); assert.equal(new Set(a.map(x => x.split(',')[1])).size, a.length);
+});
+test('nota de fundamentales: solo cuenta lo publicado antes de ese día y caduca', () => {
+  const s = { fund: [['2025-02-10', 10, 5, 5, 4, 10, 11], ['2025-05-10', 30, 10, 20, 5, 12, 11]] }, q = { bpa: 25, bpa2: 20, ventas: 15 };
+  assert.equal(M.notaFund(s, '2025-05-10', q), 2); assert.equal(M.notaFund(s, '2025-05-11', q), 5); assert.equal(M.notaFund(s, '2025-12-01', q), null);
 });

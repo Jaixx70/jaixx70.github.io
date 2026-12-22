@@ -6,17 +6,20 @@ Uso: python3 herramientas/velas.py [carpeta_de_salida]
   precios.json  último precio de todo el universo (en cada ejecución)
   diario.json   velas diarias desde 2017, ajustadas por splits y dividendos
   cinco.json    velas de 5 minutos: Yahoo da 60 sesiones y se van acumulando hasta 120
+  fundamentales.json  crecimiento de BPA, ventas y margen por trimestre, según la SEC
 
 diario y cinco solo se regeneran cuando hay una sesión nueva ya cerrada.
 """
 import concurrent.futures as cf
 import datetime as dt
+import gzip
 import json
 import math
 import pathlib
 import sys
 import time
 import urllib.parse
+import urllib.request
 from zoneinfo import ZoneInfo
 
 from datos import A, guardar, pedir, sig
@@ -442,6 +445,111 @@ def hacer_precios():
     return {"generado": ahora_iso(), "precios": out}
 
 
+VENTAS = ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "RevenueFromContractWithCustomerIncludingAssessedTax",
+          "SalesRevenueNet", "RevenuesNetOfInterestExpense")
+
+
+def trimestres(hechos):
+    """[[publicado, BPA %, BPA anterior %, ventas %, ventas anteriores %, margen, margen hace un año]].
+
+    Cada trimestre se compara con el del año anterior que figura en el mismo informe: así los splits
+    no falsean el BPA y solo se usa lo que ya era público ese día. El 4.º trimestre es el año menos
+    los nueve primeros meses.
+    """
+    g = hechos["facts"].get("us-gaap", {})
+    F = dt.date.fromisoformat
+    inf = {}  # informe → {concepto: {(fin, meses): valor}}
+
+    def leer(campo, etiquetas, unidad):
+        for e in etiquetas:
+            for x in g.get(e, {}).get("units", {}).get(unidad, []):
+                if "start" not in x or x["form"] not in ("10-Q", "10-K"):
+                    continue
+                fin = F(x["end"])
+                meses = round((fin - F(x["start"])).days / 30.4)
+                if meses not in (3, 9, 12):
+                    continue
+                d = inf.setdefault(x["accn"], {"f": x["filed"], "form": x["form"], "bpa": {}, "ven": {}, "ben": {}})[campo]
+                d[fin, meses] = max(d.get((fin, meses), -1e99), x["val"]) if campo == "ven" else x["val"]
+
+    leer("bpa", ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"), "USD/shares")
+    leer("ven", VENTAS, "USD")
+    leer("ben", ("NetIncomeLoss", "ProfitLoss"), "USD")
+
+    def cerca(d, fin, meses):
+        return next((v for (f, m), v in d.items() if m == meses and abs((f - fin).days) <= 12), None)
+
+    nueve, filas = {}, []
+    for x in sorted(inf.values(), key=lambda z: z["f"]):
+        fines = [f for c in ("bpa", "ben", "ven") for f, m in x[c] if m == (12 if x["form"] == "10-K" else 3)]
+        if not fines:
+            continue
+        fin, v = max(fines), {}
+        if (F(x["f"]) - fin).days > 150:
+            continue
+        ant = fin - dt.timedelta(days=364)
+        for c in ("bpa", "ven", "ben"):
+            if x["form"] == "10-Q":
+                v[c] = cerca(x[c], fin, 3), cerca(x[c], ant, 3)
+                for f in (fin, ant):
+                    y = cerca(x[c], f, 9)
+                    if y is not None:
+                        nueve[c, f] = y
+            else:
+                par = []
+                for f in (fin, ant):
+                    t = f - dt.timedelta(days=91)
+                    q = [w for (k, z), w in nueve.items() if k == c and abs((z - t).days) <= 14]
+                    a = cerca(x[c], f, 12)
+                    par.append(a - q[-1] if q and a is not None else None)
+                v[c] = tuple(par)
+
+        def crece(par):
+            a, b = par
+            if a is None or b is None:
+                return None
+            return round(max(-999, min(999, 100 * (a / b - 1))), 1) if b > 0 else 999 if a > 0 else -999
+
+        def margen(i):
+            return round(100 * v["ben"][i] / v["ven"][i], 2) if v["ben"][i] is not None and (v["ven"][i] or 0) > 0 else None
+
+        b, w = crece(v["bpa"]), crece(v["ven"])
+        prev = filas[-1] if filas and 40 < (fin - filas[-1][1]).days < 140 else None
+        if b is None and w is None or (filas and fin <= filas[-1][1]):
+            continue
+        filas.append(([x["f"], b, prev[0][1] if prev else None, w, prev[0][3] if prev else None, margen(0), margen(1)], fin))
+    return [f for f, _ in filas if f[0] >= "2016-06"]
+
+
+def hacer_fundamentales():
+    cik = json.loads((pathlib.Path(__file__).parent / "cik.json").read_text())
+
+    def uno(t):
+        # La SEC admite 10 peticiones por segundo; con 4 hilos y esta pausa no se llega
+        time.sleep(0.4)
+        r = urllib.request.Request(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik[t]:010d}.json",
+                                   headers={"User-Agent": "panel-inversion/1.0", "Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(r, timeout=30) as f:
+            b = f.read()
+        return trimestres(json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b))
+
+    out = {}
+
+    def seguro(t):
+        try:
+            return t, uno(t)
+        except Exception as e:
+            return t, print("SEC", t, e, file=sys.stderr)
+
+    with cf.ThreadPoolExecutor(4) as ex:
+        for t, v in ex.map(seguro, [t for t in UNIVERSO if t in cik]):
+            if v:
+                out[t] = v
+    if len(out) < len(cik) * 0.7:
+        raise RuntimeError(f"solo {len(out)} empresas")
+    return {"generado": ahora_iso(), "empresas": out}
+
+
 def ultima_cerrada():
     r = yahoo("SPY", range="5d", interval="1d")
     ds = [dt.datetime.fromtimestamp(t, NY).strftime("%Y-%m-%d") for t in r["timestamp"]]
@@ -464,6 +572,16 @@ def main():
             previo = None
         if not previo or previo["sesion"] < ult:
             guardar(ruta, hacer(previo))
+    ruta = sal / "fundamentales.json"
+    try:
+        edad = time.time() - dt.datetime.fromisoformat(json.loads(ruta.read_text())["generado"]).timestamp()
+    except Exception:
+        edad = 1e9
+    if edad > 20 * 3600:
+        try:
+            guardar(ruta, hacer_fundamentales())
+        except Exception as e:  # son datos trimestrales: valen los del día anterior
+            print("Fundamentales:", e, file=sys.stderr)
 
 
 if __name__ == "__main__":
