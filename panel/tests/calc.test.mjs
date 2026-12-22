@@ -47,6 +47,16 @@ test('no deja comprar sin efectivo ni con el stop por encima', () => {
   assert.throws(() => c.comprar(k, { t: 'X', precio: 10, uds: 1, stop: 11, eurPorUd: 1 }), /stop/);
   cerca(k.caja, 100);
 });
+test('las estadísticas se separan por estrategia', () => {
+  const k = c.cuentaNueva(10000);
+  for (const [e, salida] of [['FVG', 104], ['FVG', 98], ['', 98]]) {
+    const p = c.comprar(k, { t: 'X', precio: 100, uds: 10, stop: 98, eurPorUd: 1, ahora: 1, estrategia: e });
+    c.cerrar(k, p.id, { precio: salida, eurPorUd: 1, ahora: 2, motivo: 'x' });
+  }
+  const s = c.porEstrategia(k.ops);
+  assert.deepEqual(s.map(x => [x.nombre, x.n]), [['FVG', 2], ['Sin estrategia', 1]]);
+  cerca(s[0].rMedia, 0.5); cerca(s[0].acierto, 0.5); cerca(s[1].rMedia, -1);
+});
 test('velas: ante la duda cuenta el stop, y un hueco se ejecuta peor', () => {
   const p = { stop: 98, objetivo: 104 };
   assert.equal(c.saltaEnVelas(p, [[1, 97, 105, 100]]).motivo, 'Stop');

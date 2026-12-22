@@ -106,7 +106,7 @@ export function tamano({ capital, riesgoPct, entrada, stop, eurPorUd = 1, caja =
 // ---- Cartera simulada -------------------------------------------------------
 export const cuentaNueva = (capital = 10000) => ({ inicial: capital, caja: capital, pos: [], ops: [], sig: 1 });
 
-export function comprar(c, { t, precio, uds, stop, objetivo, eurPorUd, comision = 0, ahora }) {
+export function comprar(c, { t, precio, uds, stop, objetivo, eurPorUd, comision = 0, ahora, estrategia = '' }) {
   if (!(precio > 0 && uds > 0 && eurPorUd > 0)) throw Error('Faltan el precio o la cantidad.');
   if (stop && stop >= precio) throw Error('El stop tiene que estar por debajo del precio actual.');
   if (objetivo && objetivo <= precio) throw Error('El objetivo tiene que estar por encima del precio actual.');
@@ -114,7 +114,7 @@ export function comprar(c, { t, precio, uds, stop, objetivo, eurPorUd, comision 
   if (coste > c.caja + 0.005) throw Error('No hay suficiente efectivo simulado para esa compra.');
   c.caja -= coste;
   c.pos.push({ id: c.sig++, t, uds, entrada: precio, fxE: eurPorUd, coste, stop: stop || null,
-    stopIni: stop || null, objetivo: objetivo || null, abierta: ahora, visto: ahora });
+    stopIni: stop || null, objetivo: objetivo || null, abierta: ahora, visto: ahora, estrategia });
   return c.pos[c.pos.length - 1];
 }
 
@@ -127,7 +127,7 @@ export function cerrar(c, id, { precio, eurPorUd, comision = 0, motivo, ahora })
   const pl = neto - p.coste;
   const riesgo = p.stopIni ? p.uds * (p.entrada - p.stopIni) * p.fxE : null;
   const op = { t: p.t, uds: p.uds, entrada: p.entrada, salida: precio, abierta: p.abierta, cerrada: ahora,
-    motivo, pl, r: riesgo ? pl / riesgo : null };
+    motivo, estrategia: p.estrategia || '', pl, r: riesgo ? pl / riesgo : null };
   c.ops.unshift(op);
   return op;
 }
@@ -147,6 +147,13 @@ export function saltaEnVelas(p, velas) {
     if (p.objetivo && max >= p.objetivo) return { motivo: 'Objetivo', precio: p.objetivo, ts };
   }
   return null;
+}
+
+/** Estadísticas de cada estrategia, de más a menos operaciones. */
+export function porEstrategia(ops) {
+  const g = new Map();
+  for (const o of ops) { const k = o.estrategia || 'Sin estrategia'; g.set(k, [...(g.get(k) || []), o]); }
+  return [...g].map(([n, o]) => ({ nombre: n, ...estadisticas(o) })).sort((a, b) => b.n - a.n);
 }
 
 export function estadisticas(ops) {

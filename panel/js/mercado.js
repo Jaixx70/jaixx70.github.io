@@ -24,7 +24,7 @@ function resumen(m) {
 export async function vista(el) {
   const m = await cargar('mercado'), a = m.activos, l = lectura(m);
   const tarj = ['SPY', 'QQQ', 'IWM', '^STOXX50E', '^IBEX', 'EEM', 'GLD', '^VIX'].filter(t => a[t]);
-  const acc = Object.entries(a).filter(([, x]) => x.g === 'accion').sort((x, y) => y[1].d1 - x[1].d1);
+  const acc = Object.entries(a).filter(([, x]) => x.g === 'accion').filter(([, x]) => x.d1 !== null).sort((x, y) => y[1].d1 - x[1].d1);
   const filaAcc = ([t, x]) => `<tr data-t="${t}" tabindex="0"><td><b>${x.n}</b> <small>${t}</small></td><td class="n">${precio(x.p, x.mon)}</td>${tdPct(x.d1)}</tr>`;
   el.innerHTML = `
   <h1>Mercado</h1><p class="sub" id="msub"></p>
@@ -61,7 +61,7 @@ export async function vista(el) {
       if (d && q.d1 !== null) { d.textContent = pct(q.d1, d.tagName === 'TD' ? 1 : 2) + (d.tagName === 'TD' ? '' : ' hoy'); d.className = 'vd ' + (d.tagName === 'TD' ? 'n ' : '') + clase(q.d1); }
     });
   };
-  const estado = () => { $('#msub', el).innerHTML = `${V.estado.bolsa === 'en directo' ? '<span class="est si">EE. UU. en directo</span> Tarjetas y columna «Hoy». El resto, descargado' : 'Datos retardados. Última descarga'}: ${hora(m.generado)}.${V.estado.bolsa === 'sin clave' ? ' Para verlos en directo, conecta Finnhub en <a href="#operar">Operar</a>.' : ''}`; };
+  const estado = () => { $('#msub', el).innerHTML = `${V.estado.bolsa === 'en directo' ? '<span class="est si">EE. UU. en directo</span> Tarjetas y columna «Hoy». El resto, descargado' : 'Datos retardados. Última descarga'}: ${hora(m.generado)}.${V.estado.bolsa === 'sin clave' ? ' Para verlos en directo, conecta Finnhub en <a href="#simulador">Simulador</a>.' : ''}`; };
   const alPrecio = e => vivo(e.detail);
   V.bus.addEventListener('precio', alPrecio); V.bus.addEventListener('estado', estado);
   V.seguir('vista', [...new Set([...tarj, ...Object.keys(a).filter(t => a[t].mom !== undefined)])]);

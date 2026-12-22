@@ -281,12 +281,33 @@ def velas(t, desde):
     m = r["meta"]
     ind = r["indicators"]
     cierre = ind["adjclose"][0]["adjclose"] if "adjclose" in ind else ind["quote"][0]["close"]
-    por_dia = {}
+    por_dia, huecos = {}, []
+    reciente = time.time() - 20 * 86400
     for ts, c in zip(r["timestamp"], cierre):
         if c and c > 0:
             por_dia[time.strftime("%Y-%m-%d", time.gmtime(ts + m.get("gmtoffset", 0)))] = c
+        elif ts > reciente:
+            huecos.append(time.strftime("%Y-%m-%d", time.gmtime(ts + m.get("gmtoffset", 0))))
+    m["huecos"] = huecos
+    if huecos and por_dia:
+        try:
+            por_dia = dict(rellenar(t, list(por_dia.items()), m, huecos))
+            m["huecos"] = [d for d in huecos if d not in por_dia]
+        except Exception as e:
+            print("Huecos", t, e, file=sys.stderr)
     ini = DESDE.get(t, "")
     return limpiar(sorted(x for x in por_dia.items() if x[0] >= ini)), m
+
+
+def rellenar(t, p, m, huecos):
+    """Recupera con velas horarias los cierres diarios recientes que Yahoo deja vacíos (pasa con Xetra)."""
+    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(t)}?range=1mo&interval=1h"
+    r = json.loads(pedir(u, ua="Mozilla/5.0"))["chart"]["result"][0]
+    dias = {}
+    for ts, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]):
+        if c:
+            dias[time.strftime("%Y-%m-%d", time.gmtime(ts + m.get("gmtoffset", 0)))] = c
+    return sorted(p + [(d, dias[d]) for d in huecos if d in dias])
 
 
 def limpiar(p):
@@ -387,7 +408,8 @@ def hacer_mercado():
         activos[t] = {
             "n": n, "g": g, "s": s, "mon": m.get("currency") or "EUR",
             "p": sig(m.get("regularMarketPrice") or c[-1]), "t": m.get("regularMarketTime"),
-            "d1": round(100 * (c[-1] / c[-2] - 1), 2), "s1": ret(7), "m1": ret(30), "m3": ret(91),
+            # Sin variación diaria si falta el cierre anterior: sumaría varias sesiones
+            "d1": None if any(p[-2][0] < h for h in m["huecos"]) else round(100 * (c[-1] / c[-2] - 1), 2), "s1": ret(7), "m1": ret(30), "m3": ret(91),
             "m6": ret(182), "a1": ret(365), "ytd": ret(fecha=f"{ult.year - 1}-12-31"),
             "vol": round(100 * st.pstdev(lr) * math.sqrt(sesiones), 1),
             "mm50": sig(media(c, 50) or 0) or None, "mm200": sig(media(c, 200) or 0) or None,

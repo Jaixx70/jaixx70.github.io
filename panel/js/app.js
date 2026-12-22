@@ -1,7 +1,7 @@
 import { $, $$ } from './util.js';
-import { iniciar, refrescar } from './operar.js';
+import { iniciar, refrescar } from './simulador.js';
 import { quitarTip } from './graficos.js';
-const VISTAS = { mercado: './mercado.js', operar: './operar.js', backtest: './backtest.js', etfs: './etfs.js', cartera: './cartera.js', macro: './macro.js' };
+const VISTAS = { mercado: './mercado.js', simulador: './simulador.js', backtest: './backtest.js', etfs: './etfs.js', cartera: './cartera.js', macro: './macro.js' };
 let salir, turno = 0;
 
 async function ir() {
@@ -9,7 +9,7 @@ async function ir() {
   $$('nav a[href^="#"]').forEach(a => { const s = a.hash === '#' + v; s ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); if (s) a.scrollIntoView({ inline: 'center', block: 'nearest' }); });
   if (typeof salir === 'function') salir(); salir = null; quitarTip();
   const el = document.createElement('main'); el.id = 'vista'; el.innerHTML = '<p class="sub">Cargando…</p>'; $('#vista').replaceWith(el);
-  document.title = `${{ mercado: 'Mercado', operar: 'Operar', backtest: 'Backtest', etfs: 'ETFs', cartera: 'Mi cartera', macro: 'Macro' }[v]} · Panel JaixxInvesting`;
+  document.title = `${{ mercado: 'Mercado', simulador: 'Simulador', backtest: 'Backtest', etfs: 'ETFs', cartera: 'Mi cartera', macro: 'Macro' }[v]} · Panel JaixxInvesting`;
   scrollTo(0, 0);
   try {
     const mod = await import(VISTAS[v]); if (mio !== turno) return;

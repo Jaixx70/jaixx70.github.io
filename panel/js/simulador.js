@@ -58,16 +58,16 @@ export async function iniciar() {
   seguirMios(); await repasar(); V.empezar();
   cuenta.pos.forEach(p => vigilar(p.t));
 }
-export async function refrescar() { m = await cargar('mercado', true); await cargar('intradia', true).catch(() => {}); if ($('#operar') && esUSA(activo)) pintaGrafico(); cuenta.pos.forEach(p => vigilar(p.t)); }
+export async function refrescar() { m = await cargar('mercado', true); await cargar('intradia', true).catch(() => {}); if ($('#simulador') && esUSA(activo)) pintaGrafico(); cuenta.pos.forEach(p => vigilar(p.t)); }
 const cotizable = t => esCripto(t) || (m.activos[t] && !['aux'].includes(m.activos[t].g) && !t.endsWith('-USD'));
-const seguirMios = () => { V.seguir('cuenta', cuenta.pos.map(p => p.t)); if ($('#operar')) V.seguir('vista', [activo, ...VISTOS]); };
+const seguirMios = () => { V.seguir('cuenta', cuenta.pos.map(p => p.t)); if ($('#simulador')) V.seguir('vista', [activo, ...VISTOS]); };
 const VISTOS = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA', 'AVGO', 'AMD', 'PLTR', 'NFLX', 'MSTR', 'COIN', 'HOOD', 'INTC', 'MU', 'SPY', 'QQQ', 'IWM'];
 
 // ---- Pintado ----
 const sucio = new Set(); let marco = 0;
 function pedirPintado(t) {
   sucio.add(t);
-  if (!marco) marco = requestAnimationFrame(() => { marco = 0; const s = new Set(sucio); sucio.clear(); if ($('#operar')) { s.forEach(pintaPrecio); if (s.has(activo)) pintaActivo(); pintaPosiciones(); } });
+  if (!marco) marco = requestAnimationFrame(() => { marco = 0; const s = new Set(sucio); sucio.clear(); if ($('#simulador')) { s.forEach(pintaPrecio); if (s.has(activo)) pintaActivo(); pintaPosiciones(); } });
 }
 function pintaPrecio(t) {
   const f = $(`#lista [data-t="${t}"]`), q = cotiza(t); if (!f || !q) return;
@@ -160,8 +160,8 @@ function calcular() {
   const o = orden(), z = $('#calc'), b = $('#comprar'); if (!z) return;
   b.disabled = !(o && o.uds > 0);
   if (!o) { z.innerHTML = '<p class="peq">Esperando el primer precio.</p>'; return; }
-  if (o.mal) { z.innerHTML = '<p class="peq">El stop tiene que estar por debajo del precio actual. El simulador solo compra, no opera en corto.</p>'; return; }
-  if (!o.r) { z.innerHTML = '<p class="peq">Pon un stop y verás cuántas unidades comprar para no perder más de lo que has decidido.</p>'; return; }
+  if (o.mal) { z.innerHTML = '<p class="peq">El stop tiene que estar por debajo del precio actual. El simulador solo prueba posiciones alcistas.</p>'; return; }
+  if (!o.r) { z.innerHTML = '<p class="peq">Pon un stop y verás cuántas unidades tocan para no arriesgar más de lo que has decidido.</p>'; return; }
   const x = o.r, f = o.uds / x.uds;
   z.innerHTML = `<dl><dt>Cantidad</dt><dd>${num(o.uds, esCripto(activo) ? 6 : 3)}</dd><dt>Importe</dt><dd>${eur(x.importe * f)}</dd><dt>Pierdes si salta el stop</dt><dd class="baja">${eur(-x.perdida * f)}</dd>${o.objetivo ? `<dt>Objetivo</dt><dd>${precio(o.objetivo, moneda(activo))}</dd><dt>Ganas si llega</dt><dd class="sube">${eur(o.uds * eurUd(activo) * ((o.objetivo - o.q.p) - COMISION * (o.objetivo + o.q.p)))}</dd>` : ''}</dl>${x.limitaCaja ? '<p class="peq">Limitado por el efectivo: arriesgas menos de lo que habías puesto.</p>' : ''}`;
 }
@@ -171,7 +171,7 @@ function pintaPosiciones() {
   $('#kc').innerHTML = kpi('Valor de la cuenta', eur(pat)) + kpi('Resultado', `${eur(gan)} (${pct(100 * gan / cuenta.inicial, 2)})`, gan) + kpi('Efectivo', eur(cuenta.caja));
   if (z.dataset.ids !== cuenta.pos.map(p => p.id).join()) {
     z.dataset.ids = cuenta.pos.map(p => p.id).join();
-    z.innerHTML = cuenta.pos.length ? `<table><thead><tr><th>Activo</th><th class="n">Cantidad</th><th class="n">Entrada</th><th class="n">Ahora</th><th class="n">Stop</th><th class="n">Objetivo</th><th class="n">Resultado</th><th></th></tr></thead><tbody>${cuenta.pos.map(p => `<tr data-id="${p.id}"><td><b>${esc(nombre(p.t))}</b></td><td class="n">${num(p.uds, esCripto(p.t) ? 6 : 3)}</td><td class="n">${precio(p.entrada)}</td><td class="n ah"></td><td class="n">${precio(p.stop)}</td><td class="n">${precio(p.objetivo)}</td><td class="n pl"></td><td><button class="b sec mini" data-cerrar="${p.id}">Vender</button></td></tr>`).join('')}</tbody></table>` : '<p class="peq">No tienes posiciones abiertas. Elige un activo, pon un stop y haz tu primera compra simulada.</p>';
+    z.innerHTML = cuenta.pos.length ? `<table><thead><tr><th>Activo</th><th>Estrategia</th><th class="n">Cantidad</th><th class="n">Entrada</th><th class="n">Ahora</th><th class="n">Stop</th><th class="n">Objetivo</th><th class="n">Resultado</th><th></th></tr></thead><tbody>${cuenta.pos.map(p => `<tr data-id="${p.id}"><td><b>${esc(nombre(p.t))}</b></td><td>${esc(p.estrategia || '–')}</td><td class="n">${num(p.uds, esCripto(p.t) ? 6 : 3)}</td><td class="n">${precio(p.entrada)}</td><td class="n ah"></td><td class="n">${precio(p.stop)}</td><td class="n">${precio(p.objetivo)}</td><td class="n pl"></td><td><button class="b sec mini" data-cerrar="${p.id}">Cerrar</button></td></tr>`).join('')}</tbody></table>` : '<p class="peq">No hay posiciones abiertas. Elige un activo, ponle nombre a tu estrategia, fija un stop y empieza a probarla.</p>';
   }
   for (const p of cuenta.pos) {
     const f = $(`[data-id="${p.id}"]`, z), q = cotiza(p.t); if (!q) continue;
@@ -180,11 +180,14 @@ function pintaPosiciones() {
   }
 }
 function pintaCuenta() {
-  if (!$('#operar')) return;
+  if (!$('#simulador')) return;
   pintaPosiciones(); pintaLineas(); calcular();
+  $('#estrs').innerHTML = [...new Set(['Ruptura', 'Retroceso a la media', 'FVG', 'VCP', ...cuenta.ops.map(o => o.estrategia), ...cuenta.pos.map(p => p.estrategia)])].filter(Boolean).map(x => `<option value="${esc(x)}">`).join('');
   const e = C.estadisticas(cuenta.ops);
-  $('#hist').innerHTML = cuenta.ops.length ? `<div class="kpis">${kpi('Operaciones', e.n)}${kpi('Aciertos', pct(100 * e.acierto, 0, false))}${kpi('Resultado medio', e.rMedia === null ? '–' : num(e.rMedia, 2) + ' R', e.rMedia)}${kpi('Factor de beneficio', num(e.factor, 2))}</div>
-   <div class="tabla"><table><thead><tr><th>Activo</th><th>Cierre</th><th>Motivo</th><th class="n">Entrada</th><th class="n">Salida</th><th class="n">Resultado</th><th class="n">R</th></tr></thead><tbody>${cuenta.ops.slice(0, 50).map(o => `<tr><td><b>${esc(nombre(o.t))}</b></td><td>${hora(o.cerrada)}</td><td>${esc(o.motivo)}</td><td class="n">${precio(o.entrada)}</td><td class="n">${precio(o.salida)}</td><td class="n ${clase(o.pl)}">${eur(o.pl)}</td><td class="n">${o.r === null ? '–' : num(o.r, 2)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="peq">Aquí quedará el registro de cada operación cerrada, con su resultado en R (veces lo que arriesgabas).</p>';
+  $('#hist').innerHTML = cuenta.ops.length ? `<div class="kpis">${kpi('Simulaciones', e.n)}${kpi('Aciertos', pct(100 * e.acierto, 0, false))}${kpi('Resultado medio', e.rMedia === null ? '–' : num(e.rMedia, 2) + ' R', e.rMedia)}${kpi('Factor de beneficio', num(e.factor, 2))}</div>
+   <div class="tabla"><table><thead><tr><th>Estrategia</th><th class="n">Simulaciones</th><th class="n">Aciertos</th><th class="n">R medio</th><th class="n">Factor de beneficio</th><th class="n">Resultado</th></tr></thead><tbody>${C.porEstrategia(cuenta.ops).map(s => `<tr><td><b>${esc(s.nombre)}</b></td><td class="n">${s.n}</td><td class="n">${pct(100 * s.acierto, 0, false)}</td><td class="n ${clase(s.rMedia)}">${s.rMedia === null ? '–' : num(s.rMedia, 2)}</td><td class="n">${num(s.factor, 2)}</td><td class="n ${clase(s.pl)}">${eur(s.pl)}</td></tr>`).join('')}</tbody></table></div>
+   <p class="peq">${e.n < 30 ? `Llevas ${e.n} ${e.n === 1 ? 'simulación' : 'simulaciones'}. Con menos de 30 por estrategia, el resultado puede ser pura suerte.` : 'Compara estrategias con al menos 30 simulaciones cada una.'}</p>
+   <h3>Diario</h3><div class="tabla"><table><thead><tr><th>Activo</th><th>Estrategia</th><th>Cierre</th><th>Motivo</th><th class="n">Entrada</th><th class="n">Salida</th><th class="n">Resultado</th><th class="n">R</th></tr></thead><tbody>${cuenta.ops.slice(0, 50).map(o => `<tr><td><b>${esc(nombre(o.t))}</b></td><td>${esc(o.estrategia || '–')}</td><td>${hora(o.cerrada)}</td><td>${esc(o.motivo)}</td><td class="n">${precio(o.entrada)}</td><td class="n">${precio(o.salida)}</td><td class="n ${clase(o.pl)}">${eur(o.pl)}</td><td class="n">${o.r === null ? '–' : num(o.r, 2)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="peq">Cuando cierres simulaciones verás aquí qué estrategia funciona mejor, con el resultado en R (veces lo que arriesgabas).</p>';
 }
 function elegir(t) {
   activo = t; guardado.poner('activo', t); seguirMios();
@@ -196,24 +199,25 @@ function elegir(t) {
 
 export async function vista(el) {
   m = await cargar('mercado'); if (!cotizable(activo)) activo = 'BTC-EUR';
-  el.innerHTML = `<div id="operar"><h1>Operar</h1><p class="sub">Precios reales con dinero simulado. Aquí no se envía ninguna orden a un bróker. <span id="ec" class="est"></span> <span id="eb" class="est"></span></p>
+  el.innerHTML = `<div id="simulador"><h1>Simulador</h1><p class="sub">Prueba estrategias con precios reales y dinero ficticio. No está conectado a ningún bróker. <span id="ec" class="est"></span> <span id="eb" class="est"></span></p>
   <div class="mesa">
    <aside class="p"><input id="bus" type="search" placeholder="Buscar acción, ETF o cripto" aria-label="Buscar activo"><div id="lista"></div></aside>
    <section class="p centro"><header><div><h2><span id="an"></span> <small id="at"></small></h2><p class="gordo"><span id="ap"></span> <em id="av"></em></p></div><span id="ah" class="est"></span></header>
     <div class="seg" id="marcos"></div><div id="graf"></div><p class="peq" id="gmsg"></p></section>
-   <section class="p ticket"><h2>Nueva compra</h2>
+   <section class="p ticket"><h2>Nueva simulación</h2>
+    <label>Estrategia<input id="estr" list="estrs" maxlength="40" autocomplete="off" placeholder="Por ejemplo, FVG"></label><datalist id="estrs"></datalist>
     <label>Stop, en <span id="mon"></span><input id="stop" inputmode="decimal" placeholder="Precio al que sales si falla" autocomplete="off"></label>
     <div class="seg" id="atajos" role="group" aria-label="Poner el stop por debajo del precio"><button data-p="1">−1 %</button><button data-p="2">−2 %</button><button data-p="5">−5 %</button><button data-p="10">−10 %</button></div>
     <label>Riesgo, en % de la cuenta<input id="riesgo" inputmode="decimal" value="1" autocomplete="off"></label>
     <label>Objetivo<select id="rr"><option value="1">1R: ganar lo que arriesgo</option><option value="2" selected>2R: ganar el doble</option><option value="3">3R: ganar el triple</option><option value="0">Sin objetivo</option></select></label>
-    <div id="calc" aria-live="polite"></div><button id="comprar" class="b ancho" disabled>Comprar (simulado)</button></section>
+    <div id="calc" aria-live="polite"></div><button id="comprar" class="b ancho" disabled>Abrir posición simulada</button></section>
   </div>
   <section class="p"><header><h2>Cuenta simulada</h2><button id="reset" class="b sec mini">Empezar de cero</button></header><div class="kpis" id="kc"></div><div class="tabla" id="pos"></div></section>
-  <section class="p"><header><h2>Diario de operaciones</h2><button id="csv" class="b sec mini">Descargar CSV</button></header><div id="hist"></div></section>
+  <section class="p"><header><h2>Resultados por estrategia</h2><button id="csv" class="b sec mini">Descargar CSV</button></header><div id="hist"></div></section>
   <section class="p"><h2>Bolsa de EE. UU. en directo, gratis</h2><p>Las criptos ya van en directo sin hacer nada. Para las acciones de EE. UU. hace falta una clave gratuita de Finnhub: regístrate en <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io</a>, copia tu «API key» y pégala aquí. Se guarda solo en este navegador y es para uso personal.</p>
    <form id="fk" class="fila"><input id="clave" type="password" autocomplete="off" placeholder="Clave de Finnhub" aria-label="Clave de Finnhub"><button class="b">Conectar</button>${V.clave() ? '<button type="button" id="quitar" class="b sec">Quitar la clave</button>' : ''}</form></section>
-  <p class="nota">Comisión simulada: 0,1 % por operación. Los stops saltan con el panel abierto; en cripto, al volver también se repasa lo que pasó mientras estaba cerrado. En acciones y ETFs, al volver solo se mira el precio de ese momento. En la realidad la ejecución puede ser peor.</p></div>`;
-  $('#bus').value = buscado;
+  <p class="nota">Comisión simulada: 0,1 % al abrir y al cerrar. Los stops saltan con el panel abierto; en cripto, al volver también se repasa lo que pasó mientras estaba cerrado. En acciones y ETFs, al volver solo se mira el precio de ese momento. En la realidad la ejecución puede ser peor.</p></div>`;
+  $('#bus').value = buscado; $('#estr').value = guardado.leer('estrategia', '');
   pintaLista(); pintaEstado(); elegir(activo); pintaCuenta();
   $('#lista').onclick = e => { const b = e.target.closest('button'); if (b) elegir(b.dataset.t); };
   $('#bus').oninput = e => { buscado = e.target.value; pintaLista(); };
@@ -223,17 +227,17 @@ export async function vista(el) {
   $('#comprar').onclick = () => {
     const o = orden(); if (!o?.uds) return;
     try {
-      C.comprar(cuenta, { t: activo, precio: o.q.p, uds: o.uds, stop: o.stop, objetivo: o.objetivo, eurPorUd: eurUd(activo), comision: COMISION, ahora: Date.now() });
-      guardar(); seguirMios(); pintaCuenta(); aviso(`Compra simulada de ${nombre(activo)} a ${precio(o.q.p, moneda(activo))}`);
+      C.comprar(cuenta, { t: activo, precio: o.q.p, uds: o.uds, stop: o.stop, objetivo: o.objetivo, eurPorUd: eurUd(activo), comision: COMISION, ahora: Date.now(), estrategia: $('#estr').value.trim() });
+      guardado.poner('estrategia', $('#estr').value.trim()); guardar(); seguirMios(); pintaCuenta(); aviso(`Posición simulada abierta: ${nombre(activo)} a ${precio(o.q.p, moneda(activo))}`);
     } catch (e) { aviso(e.message, true); }
   };
-  $('#pos').onclick = e => { const id = +e.target.dataset.cerrar, p = cuenta.pos.find(x => x.id === id); if (!p) return; const q = cotiza(p.t); if (!q) return aviso('Todavía no hay precio para ese activo.', true); vender(p, { motivo: 'Venta manual', precio: q.p }); };
+  $('#pos').onclick = e => { const id = +e.target.dataset.cerrar, p = cuenta.pos.find(x => x.id === id); if (!p) return; const q = cotiza(p.t); if (!q) return aviso('Todavía no hay precio para ese activo.', true); vender(p, { motivo: 'Cierre manual', precio: q.p }); };
   $('#reset').onclick = () => { if (confirm('Se borrarán las posiciones y el diario simulados, y volverás a 10.000 €.')) { cuenta = C.cuentaNueva(); guardar(); pintaCuenta(); } };
   $('#csv').onclick = () => {
-    if (!cuenta.ops.length) return aviso('Todavía no hay operaciones cerradas.');
+    if (!cuenta.ops.length) return aviso('Todavía no hay simulaciones cerradas.');
     const n = x => x === null ? '' : String(x).replace('.', ',');
-    const f = [['Activo', 'Unidades', 'Entrada', 'Salida', 'Apertura', 'Cierre', 'Motivo', 'Resultado EUR', 'R'], ...cuenta.ops.map(o => [o.t, n(o.uds), n(o.entrada), n(o.salida), new Date(o.abierta).toISOString(), new Date(o.cerrada).toISOString(), o.motivo, n(+o.pl.toFixed(2)), n(o.r === null ? null : +o.r.toFixed(3))])];
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + f.map(r => r.join(';')).join('\r\n')], { type: 'text/csv' })); a.download = 'diario-operaciones.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const f = [['Activo', 'Estrategia', 'Unidades', 'Entrada', 'Salida', 'Apertura', 'Cierre', 'Motivo', 'Resultado EUR', 'R'], ...cuenta.ops.map(o => [o.t, '"' + (/^[=+\-@]/.test(o.estrategia || '') ? "'" : '') + (o.estrategia || '').replaceAll('"', '""') + '"', n(o.uds), n(o.entrada), n(o.salida), new Date(o.abierta).toISOString(), new Date(o.cerrada).toISOString(), o.motivo, n(+o.pl.toFixed(2)), n(o.r === null ? null : +o.r.toFixed(3))])];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + f.map(r => r.join(';')).join('\r\n')], { type: 'text/csv' })); a.download = 'simulaciones.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   $('#fk').onsubmit = async e => { e.preventDefault(); const k = $('#clave').value.trim(); if (!k) return; try { await V.ponerClave(k); seguirMios(); $('#clave').value = ''; aviso('Conectado con Finnhub.'); vista(el); } catch (x) { aviso(x.message, true); } };
   if ($('#quitar')) $('#quitar').onclick = () => { V.ponerClave(''); aviso('Clave borrada de este navegador.'); vista(el); };
